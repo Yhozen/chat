@@ -19,3 +19,50 @@ model Post {
 
     @@index([name])
 }
+
+model User {
+    id        String           @id @db.Uuid @default(dbgenerated("uuidv7()"))
+    name      String
+    createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+    messages  Message[]
+    rooms     ChatRoomMember[]
+
+    @@map("users")
+}
+
+model ChatRoom {
+    id        String           @id @db.Uuid @default(dbgenerated("uuidv7()"))
+    name      String?
+    isDm      Boolean          @default(false) @map("is_dm")
+    createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+    members   ChatRoomMember[]
+    messages  Message[]
+
+    @@map("chat_rooms")
+}
+
+model ChatRoomMember {
+    roomId    String   @map("room_id") @db.Uuid
+    userId    String   @map("user_id") @db.Uuid
+    joinedAt  DateTime @default(now()) @map("joined_at") @db.Timestamptz(6)
+    room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@id([roomId, userId])
+    @@index([userId])
+    @@map("chat_room_members")
+}
+
+model Message {
+    id        String   @id @db.Uuid @default(dbgenerated("uuidv7()"))
+    roomId    String   @map("room_id") @db.Uuid
+    senderId  String   @map("sender_id") @db.Uuid
+    content   String
+    createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+    room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+    @@index([roomId, createdAt(sort: Desc), id(sort: Desc)])
+    @@index([senderId, createdAt(sort: Desc)])
+    @@map("messages")
+}
