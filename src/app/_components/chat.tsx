@@ -1,7 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  ChatEvent,
+  ChatEventAddon,
+  ChatEventAvatar,
+  ChatEventBody,
+  ChatEventContent,
+  ChatEventTime,
+  ChatEventTitle,
+} from "@/components/chat/chat-event";
+import {
+  ChatHeader,
+  ChatHeaderAddon,
+  ChatHeaderAvatar,
+  ChatHeaderMain,
+} from "@/components/chat/chat-header";
+import { ChatMessages } from "@/components/chat/chat-messages";
+import { Chat } from "@/components/chat/chat";
+import {
+  ChatToolbar,
+  ChatToolbarAddon,
+  ChatToolbarTextarea,
+} from "@/components/chat/chat-toolbar";
+import { Button } from "@/components/ui/button";
+import { buildChatRows } from "@/app/_components/chat-view-model";
 import type { RouterOutputs } from "@/trpc/react";
 import { api } from "@/trpc/react";
 
@@ -110,62 +134,135 @@ export function ChatRoom() {
     [history, streamedMessages],
   );
 
+  const rows = useMemo(() => buildChatRows(allMessages), [allMessages]);
+
+  const canLoadOlder =
+    Boolean(messagesQuery.hasNextPage) && !messagesQuery.isFetchingNextPage;
+
+  const send = () => {
+    if (!roomId || !message.trim()) {
+      return;
+    }
+
+    sendMessage.mutate({ roomId, content: message });
+  };
+
   return (
-    <div className="w-full max-w-3xl space-y-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-zinc-100">General room</h2>
-        <span className="text-xs text-zinc-400">SSE + Postgres NOTIFY</span>
-      </div>
+    <Chat className="bg-card h-[680px] w-full max-w-4xl rounded-xl border">
+      <ChatHeader className="border-b">
+        <ChatHeaderAddon>
+          <ChatHeaderAvatar fallback="GR" />
+        </ChatHeaderAddon>
+        <ChatHeaderMain>
+          <div className="grid gap-0.5">
+            <p className="text-sm leading-none font-semibold">General room</p>
+            <p className="text-muted-foreground text-xs">
+              SSE + Postgres NOTIFY
+            </p>
+          </div>
+        </ChatHeaderMain>
+      </ChatHeader>
 
-      <div className="h-[420px] space-y-2 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
-        {allMessages.length === 0 ? (
-          <p className="text-sm text-zinc-400">No messages yet.</p>
+      <ChatMessages>
+        {rows.length === 0 ? (
+          <div className="text-muted-foreground p-4 text-sm">
+            No messages yet.
+          </div>
         ) : (
-          allMessages.map((item) => (
-            <div key={item.id} className="rounded-md bg-zinc-800/50 px-3 py-2">
-              <p className="text-xs text-zinc-400">{item.sender.name}</p>
-              <p className="text-sm text-zinc-100">{item.content}</p>
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="flex gap-2">
-        <input
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder="Send a message"
-          className="flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-500"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            if (!roomId || !message.trim()) {
-              return;
+          [...rows].reverse().map((row) => {
+            if (row.kind === "date") {
+              return (
+                <ChatEvent
+                  key={row.id}
+                  className="text-muted-foreground my-3 items-center gap-2"
+                >
+                  <div className="bg-border h-px flex-1" />
+                  <ChatEventTime
+                    timestamp={row.timestamp}
+                    format="longDate"
+                    className="text-[11px]"
+                  />
+                  <div className="bg-border h-px flex-1" />
+                </ChatEvent>
+              );
             }
 
-            sendMessage.mutate({ roomId, content: message });
-          }}
-          disabled={sendMessage.isPending || !roomId}
-          className="rounded-md bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {sendMessage.isPending ? "Sending..." : "Send"}
-        </button>
-      </div>
+            if (row.kind === "additional") {
+              return (
+                <ChatEvent key={row.id} className="group hover:bg-muted/60">
+                  <ChatEventAddon>
+                    <ChatEventTime
+                      timestamp={row.timestamp}
+                      format="time"
+                      className="invisible text-[10px] group-hover:visible"
+                    />
+                  </ChatEventAddon>
+                  <ChatEventBody>
+                    <ChatEventContent>{row.content}</ChatEventContent>
+                  </ChatEventBody>
+                </ChatEvent>
+              );
+            }
 
-      <div className="flex items-center justify-between text-xs text-zinc-400">
-        <button
-          type="button"
-          disabled={
-            !messagesQuery.hasNextPage || messagesQuery.isFetchingNextPage
+            const fallback = row.sender.name.slice(0, 2).toUpperCase();
+
+            return (
+              <ChatEvent key={row.id} className="hover:bg-muted/60 py-1">
+                <ChatEventAddon>
+                  <ChatEventAvatar fallback={fallback} />
+                </ChatEventAddon>
+                <ChatEventBody>
+                  <ChatEventTitle>
+                    <span className="font-medium">{row.sender.name}</span>
+                    <ChatEventTime timestamp={row.timestamp} format="time" />
+                  </ChatEventTitle>
+                  <ChatEventContent>{row.content}</ChatEventContent>
+                </ChatEventBody>
+              </ChatEvent>
+            );
+          })
+        )}
+      </ChatMessages>
+
+      <ChatToolbar>
+        <ChatToolbarAddon align="block-start" className="mb-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canLoadOlder}
+            onClick={() => void messagesQuery.fetchNextPage()}
+          >
+            {messagesQuery.isFetchingNextPage ? "Loading..." : "Load older"}
+          </Button>
+          {bootstrap.error ? (
+            <span className="text-destructive ml-2 text-xs">
+              {bootstrap.error.message}
+            </span>
+          ) : null}
+        </ChatToolbarAddon>
+
+        <ChatToolbarTextarea
+          value={message}
+          onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+            setMessage(event.target.value)
           }
-          onClick={() => void messagesQuery.fetchNextPage()}
-          className="rounded-md border border-zinc-700 px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {messagesQuery.isFetchingNextPage ? "Loading..." : "Load older"}
-        </button>
-        {bootstrap.error ? <span>{bootstrap.error.message}</span> : null}
-      </div>
-    </div>
+          onSubmit={send}
+          placeholder="Send a message"
+          disabled={!roomId || sendMessage.isPending}
+        />
+
+        <ChatToolbarAddon align="inline-end">
+          <Button
+            type="button"
+            size="sm"
+            onClick={send}
+            disabled={sendMessage.isPending || !roomId || !message.trim()}
+          >
+            {sendMessage.isPending ? "Sending..." : "Send"}
+          </Button>
+        </ChatToolbarAddon>
+      </ChatToolbar>
+    </Chat>
   );
 }
