@@ -10,9 +10,9 @@ import { initTRPC } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import { ZodError } from "zod";
-import { z } from "zod";
 
 import { db } from "@/server/db";
+import { auth } from "@/lib/auth/server";
 
 /**
  * 1. CONTEXT
@@ -26,18 +26,13 @@ import { db } from "@/server/db";
  *
  * @see https://trpc.io/docs/server/context
  */
-export const createTRPCContext = async (opts: {
-  headers: Headers;
-  userIdFromQuery?: string | null;
-}) => {
-  const userIdHeader = opts.headers.get("x-user-id") ?? opts.userIdFromQuery;
-  const userId = z.string().uuid().safeParse(userIdHeader).success
-    ? userIdHeader
-    : null;
+export const createTRPCContext = async (opts: { headers: Headers }) => {
+  const { data: session } = await auth.getSession();
+
 
   return {
     db,
-    userId,
+    session,
     ...opts,
   };
 };
@@ -117,17 +112,19 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
 export const publicProcedure = t.procedure.use(timingMiddleware);
 
 export const authedProcedure = publicProcedure.use(async ({ ctx, next }) => {
-  if (!ctx.userId) {
+  const user = ctx.session?.user;
+  if (!user) {
     throw new TRPCError({
       code: "UNAUTHORIZED",
-      message: "Missing x-user-id header",
+      message: "Missing authenticated session",
     });
   }
 
   return next({
     ctx: {
       ...ctx,
-      userId: ctx.userId,
+      user,
+      userId: user.id,
     },
   });
 });

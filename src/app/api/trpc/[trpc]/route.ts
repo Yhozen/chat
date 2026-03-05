@@ -15,7 +15,6 @@ export const dynamic = "force-dynamic";
 const createContext = async (req: NextRequest) => {
   return createTRPCContext({
     headers: req.headers,
-    userIdFromQuery: req.nextUrl.searchParams.get("userId"),
   });
 };
 
